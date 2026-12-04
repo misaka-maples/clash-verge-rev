@@ -480,7 +480,7 @@ pub async fn pair_browser_subscription(
     crate::utils::browser_sync::pair(index).await.map_err(|_| {
         coded_error(
             "BROWSER_SUBSCRIPTION_PAIR_FAILED",
-            "Select an iKuuu remote subscription and try again.",
+            "Select a remote HTTPS subscription and try again.",
         )
     })
 }
@@ -504,15 +504,19 @@ pub async fn get_browser_subscription_status(
     crate::utils::browser_sync::status(&index).await.map_err(|_| {
         coded_error(
             "BROWSER_SUBSCRIPTION_STATUS_FAILED",
-            "Select an iKuuu remote subscription and try again.",
+            "Select a remote HTTPS subscription and try again.",
         )
     })
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn open_webview_subscription_setup(index: std::string::String) -> CmdResult {
-    crate::utils::webview_sync::open_setup_window(index)
+pub async fn open_webview_subscription_setup(
+    index: std::string::String,
+    panel_url: std::string::String,
+    proxy_mode: crate::utils::browser_sync::WebviewProxyMode,
+) -> CmdResult {
+    crate::utils::webview_sync::open_setup_window(index, panel_url, proxy_mode)
         .await
         .map_err(|_| {
             coded_error(
@@ -537,16 +541,18 @@ pub async fn check_webview_subscription(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn update_webview_subscription_interval(
+pub async fn update_webview_subscription_config(
     index: std::string::String,
-    interval_minutes: u64,
+    panel_url: Option<std::string::String>,
+    proxy_mode: Option<crate::utils::browser_sync::WebviewProxyMode>,
+    interval_minutes: Option<u64>,
 ) -> CmdResult<crate::utils::browser_sync::BrowserSubscriptionStatus> {
-    crate::utils::browser_sync::set_webview_interval(&index, interval_minutes)
+    crate::utils::browser_sync::update_webview_config(&index, panel_url, proxy_mode, interval_minutes)
         .await
         .map_err(|_| {
             coded_error(
                 "WEBVIEW_SUBSCRIPTION_UPDATE_FAILED",
-                "Could not update the check interval.",
+                "Could not update WebView subscription sync configuration.",
             )
         })
 }

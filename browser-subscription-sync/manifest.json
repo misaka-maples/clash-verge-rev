@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Clash Verge iKuuu Subscription Sync",
-  "version": "0.1.0",
-  "description": "Read the selected iKuuu subscription field in Firefox and pass it to the paired local Clash Verge profile.",
+  "name": "Clash Verge Subscription Sync",
+  "version": "0.2.0",
+  "description": "Read the selected subscription field in Firefox and pass it to the paired local Clash Verge profile.",
   "permissions": ["alarms", "scripting", "storage"],
-  "host_permissions": ["https://ikuuu.top/*", "http://127.0.0.1/*"],
+  "host_permissions": ["https://*/*", "http://127.0.0.1/*"],
   "background": { "scripts": ["common.js", "background.js"] },
   "action": { "default_popup": "popup.html" },
   "incognito": "not_allowed",
   "browser_specific_settings": {
-    "gecko": { "id": "ikuuu-subscription-sync@clash-verge.local", "strict_min_version": "128.0" }
+    "gecko": { "id": "subscription-sync@clash-verge.local", "strict_min_version": "128.0" }
   }
 }

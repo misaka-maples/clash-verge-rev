@@ -153,26 +153,40 @@ export const commands = {
   revokeBrowserSubscription: (index: string) =>
     __TAURI_INVOKE<null>('revoke_browser_subscription', { index }),
   getBrowserSubscriptionStatus: (index: string) =>
-    __TAURI_INVOKE<BrowserSubscriptionStatus>(
+    __TAURI_INVOKE<BrowserSubscriptionStatus_Serialize>(
       'get_browser_subscription_status',
       { index },
     ),
-  openWebviewSubscriptionSetup: (index: string) =>
-    __TAURI_INVOKE<null>('open_webview_subscription_setup', { index }),
-  checkWebviewSubscription: (index: string) =>
-    __TAURI_INVOKE<BrowserSubscriptionStatus>('check_webview_subscription', {
+  openWebviewSubscriptionSetup: (
+    index: string,
+    panelUrl: string,
+    proxyMode: WebviewProxyMode,
+  ) =>
+    __TAURI_INVOKE<null>('open_webview_subscription_setup', {
       index,
+      panelUrl,
+      proxyMode,
     }),
-  updateWebviewSubscriptionInterval: (index: string, intervalMinutes: number) =>
-    __TAURI_INVOKE<BrowserSubscriptionStatus>(
-      'update_webview_subscription_interval',
-      { index, intervalMinutes },
+  checkWebviewSubscription: (index: string) =>
+    __TAURI_INVOKE<BrowserSubscriptionStatus_Serialize>(
+      'check_webview_subscription',
+      { index },
+    ),
+  updateWebviewSubscriptionConfig: (
+    index: string,
+    panelUrl: string | null,
+    proxyMode: 'direct' | 'clash' | null,
+    intervalMinutes: number | null,
+  ) =>
+    __TAURI_INVOKE<BrowserSubscriptionStatus_Serialize>(
+      'update_webview_subscription_config',
+      { index, panelUrl, proxyMode, intervalMinutes },
     ),
   disableWebviewSubscription: (index: string, clearSession: boolean) =>
-    __TAURI_INVOKE<BrowserSubscriptionStatus>('disable_webview_subscription', {
-      index,
-      clearSession,
-    }),
+    __TAURI_INVOKE<BrowserSubscriptionStatus_Serialize>(
+      'disable_webview_subscription',
+      { index, clearSession },
+    ),
   createProfile: (item: ProfileCreate_Deserialize, fileData: string | null) =>
     __TAURI_INVOKE<null>('create_profile', { item, fileData }),
   importProfile: (
@@ -266,12 +280,32 @@ export type BrowserSubscriptionPair = {
   token: string
 }
 
-export type BrowserSubscriptionStatus = {
+export type BrowserSubscriptionStatus =
+  | BrowserSubscriptionStatus_Serialize
+  | BrowserSubscriptionStatus_Deserialize
+
+export type BrowserSubscriptionStatus_Deserialize = {
   paired: boolean
   verified: boolean
   webview_enabled: boolean
   panel_url: string
-  locator: WebviewLocator | null
+  target_url: string
+  proxy_mode: WebviewProxyMode
+  locator: WebviewLocator_Deserialize | null
+  interval_minutes: number
+  last_status: string | null
+  last_checked_at: number | null
+  checking: boolean
+}
+
+export type BrowserSubscriptionStatus_Serialize = {
+  paired: boolean
+  verified: boolean
+  webview_enabled: boolean
+  panel_url: string
+  target_url: string
+  proxy_mode: WebviewProxyMode
+  locator: WebviewLocator_Serialize | null
   interval_minutes: number
   last_status: string | null
   last_checked_at: number | null
@@ -1085,10 +1119,23 @@ export type WebDavFile = {
   last_modified: string
 }
 
-export type WebviewLocator = {
+export type WebviewLocator =
+  | WebviewLocator_Serialize
+  | WebviewLocator_Deserialize
+
+export type WebviewLocator_Deserialize = {
   selector: string
   field: string
+  trigger_selector?: string | null
 }
+
+export type WebviewLocator_Serialize = {
+  selector: string
+  field: string
+  trigger_selector?: string | null
+}
+
+export type WebviewProxyMode = 'direct' | 'clash'
 
 export type YamlMapping = { [key in string]: JsonValue }
 

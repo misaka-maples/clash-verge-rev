@@ -11,11 +11,14 @@ import {
   Typography,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseDialog } from '@/components/base'
-import type { BrowserSubscriptionStatus } from '@/services/bindings'
+import type {
+  BrowserSubscriptionStatus,
+  WebviewProxyMode,
+} from '@/services/bindings'
 import {
   checkWebviewSubscription,
   disableWebviewSubscription,
@@ -23,7 +26,7 @@ import {
   openWebviewSubscriptionSetup,
   pairBrowserSubscription,
   revokeBrowserSubscription,
-  updateWebviewSubscriptionInterval,
+  updateWebviewSubscriptionConfig,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
@@ -38,6 +41,8 @@ const INTERVAL_OPTIONS = [5, 15, 30, 60, 180, 360]
 export const BrowserSyncDialog = ({ uid, onClose }: Props) => {
   const { t } = useTranslation()
   const [status, setStatus] = useState<BrowserSubscriptionStatus | null>(null)
+  const [panelUrl, setPanelUrl] = useState('')
+  const panelUrlDirtyRef = useRef(false)
   const [code, setCode] = useState('')
   const [working, setWorking] = useState(false)
 
@@ -45,12 +50,16 @@ export const BrowserSyncDialog = ({ uid, onClose }: Props) => {
     try {
       const next = await getBrowserSubscriptionStatus(uid)
       setStatus(next)
+      if (!panelUrlDirtyRef.current) {
+        setPanelUrl(next.panel_url)
+      }
     } catch {
       // Profile validation errors are surfaced when user triggers an action.
     }
   }, [uid])
 
   useEffect(() => {
+    panelUrlDirtyRef.current = false
     void loadStatus()
     const timer = window.setInterval(() => {
       void loadStatus()
@@ -58,14 +67,60 @@ export const BrowserSyncDialog = ({ uid, onClose }: Props) => {
     return () => window.clearInterval(timer)
   }, [loadStatus])
 
-  const openSetup = useLockFn(async () => {
+  const savePanelUrl = useLockFn(async () => {
+    const trimmed = panelUrl.trim()
+    if (!panelUrlDirtyRef.current || trimmed === (status?.panel_url ?? '')) {
+      panelUrlDirtyRef.current = false
+      return
+    }
+    if (!trimmed) {
+      panelUrlDirtyRef.current = false
+      setPanelUrl(status?.panel_url ?? '')
+      return
+    }
     setWorking(true)
     try {
-      const result = await mutate(() => openWebviewSubscriptionSetup(uid), {
-        id: `browser-subscription:${uid}`,
-        errorNotice: false,
-      })
-      if (!result.ok) {
+      const result = await mutate(
+        () => updateWebviewSubscriptionConfig(uid, trimmed, null, null),
+        {
+          id: `browser-subscription:${uid}`,
+          errorNotice: false,
+        },
+      )
+      if (result.ok) {
+        panelUrlDirtyRef.current = false
+        setStatus(result.value)
+        setPanelUrl(result.value.panel_url)
+      } else {
+        showNotice.error(t('profiles.modals.browserSync.webviewFailed'))
+      }
+    } catch {
+      showNotice.error(t('profiles.modals.browserSync.webviewFailed'))
+    } finally {
+      setWorking(false)
+    }
+  })
+
+  const openSetup = useLockFn(async () => {
+    const targetUrl = panelUrl.trim()
+    if (!targetUrl) {
+      showNotice.error(t('profiles.modals.browserSync.panelUrlRequired'))
+      return
+    }
+    setWorking(true)
+    try {
+      const proxyMode: WebviewProxyMode = status?.proxy_mode ?? 'direct'
+      const result = await mutate(
+        () => openWebviewSubscriptionSetup(uid, targetUrl, proxyMode),
+        {
+          id: `browser-subscription:${uid}`,
+          errorNotice: false,
+        },
+      )
+      if (result.ok) {
+        panelUrlDirtyRef.current = false
+        await loadStatus()
+      } else {
         showNotice.error(t('profiles.modals.browserSync.webviewFailed'))
       }
     } catch {
@@ -94,11 +149,33 @@ export const BrowserSyncDialog = ({ uid, onClose }: Props) => {
     }
   })
 
+  const changeProxyMode = useLockFn(async (mode: WebviewProxyMode) => {
+    setWorking(true)
+    try {
+      const result = await mutate(
+        () => updateWebviewSubscriptionConfig(uid, null, mode, null),
+        {
+          id: `browser-subscription:${uid}`,
+          errorNotice: false,
+        },
+      )
+      if (result.ok) {
+        setStatus(result.value)
+      } else {
+        showNotice.error(t('profiles.modals.browserSync.webviewFailed'))
+      }
+    } catch {
+      showNotice.error(t('profiles.modals.browserSync.webviewFailed'))
+    } finally {
+      setWorking(false)
+    }
+  })
+
   const changeInterval = useLockFn(async (minutes: number) => {
     setWorking(true)
     try {
       const result = await mutate(
-        () => updateWebviewSubscriptionInterval(uid, minutes),
+        () => updateWebviewSubscriptionConfig(uid, null, null, minutes),
         {
           id: `browser-subscription:${uid}`,
           errorNotice: false,
@@ -128,6 +205,9 @@ export const BrowserSyncDialog = ({ uid, onClose }: Props) => {
       )
       if (result.ok) {
         setStatus(result.value)
+        if (!panelUrlDirtyRef.current) {
+          setPanelUrl(result.value.panel_url)
+        }
         showNotice.success(
           t(
             clearSession
@@ -210,6 +290,38 @@ export const BrowserSyncDialog = ({ uid, onClose }: Props) => {
           {t('profiles.modals.browserSync.webviewInstructions')}
         </Typography>
 
+        <TextField
+          fullWidth
+          size="small"
+          label={t('profiles.modals.browserSync.panelUrlLabel')}
+          placeholder={t('profiles.modals.browserSync.panelUrlPlaceholder')}
+          value={panelUrl}
+          disabled={working}
+          onChange={(event) => {
+            panelUrlDirtyRef.current = true
+            setPanelUrl(event.target.value)
+          }}
+          onBlur={() => void savePanelUrl()}
+        />
+
+        <TextField
+          select
+          size="small"
+          label={t('profiles.modals.browserSync.proxyModeLabel')}
+          value={status?.proxy_mode ?? 'direct'}
+          disabled={working}
+          onChange={(event) =>
+            void changeProxyMode(event.target.value as WebviewProxyMode)
+          }
+        >
+          <MenuItem value="direct">
+            {t('profiles.modals.browserSync.proxyModes.direct')}
+          </MenuItem>
+          <MenuItem value="clash">
+            {t('profiles.modals.browserSync.proxyModes.clash')}
+          </MenuItem>
+        </TextField>
+
         <Stack
           direction="row"
           spacing={1}
@@ -228,7 +340,22 @@ export const BrowserSyncDialog = ({ uid, onClose }: Props) => {
             sx={{ wordBreak: 'break-all' }}
           >
             {t('profiles.modals.browserSync.locatorLabel')}:{' '}
-            {status.locator.field} ({status.locator.selector})
+            {status.locator.field} ({status.locator.selector}
+            {status.locator.trigger_selector
+              ? ` | trigger: ${status.locator.trigger_selector}`
+              : ''}
+            )
+          </Typography>
+        )}
+
+        {status?.locator && status.target_url && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ wordBreak: 'break-all' }}
+          >
+            {t('profiles.modals.browserSync.targetUrlLabel')}:{' '}
+            {status.target_url}
           </Typography>
         )}
 

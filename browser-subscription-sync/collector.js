@@ -1,6 +1,6 @@
 (() => {
-  const { fields, staticFields, isPanel, isUnsafeControl, normalizeSubscription, validateLocator } = globalThis.subscriptionSync;
-  if (!isPanel(location.href) || globalThis.subscriptionCollectorReady) return;
+  const { fields, staticFields, isValidPanelUrl, isUnsafeControl, normalizeSubscription, validateLocator } = globalThis.subscriptionSync;
+  if (!isValidPanelUrl(location.href) || globalThis.subscriptionCollectorReady) return;
   globalThis.subscriptionCollectorReady = true;
 
   const transientClasses = new Set([
@@ -54,11 +54,11 @@
         resolve(result);
       }
       function check() {
-        const result = isPanel(location.href) ? locate(locator) : { status: 'login_needed' };
+        const result = isValidPanelUrl(location.href) ? locate(locator) : { status: 'login_needed' };
         if (!['element_missing', 'field_missing'].includes(result.status)) finish(result);
       }
       const observer = new MutationObserver(check);
-      const timeout = setTimeout(() => finish(isPanel(location.href) ? locate(locator) : { status: 'login_needed' }), 8000);
+      const timeout = setTimeout(() => finish(isValidPanelUrl(location.href) ? locate(locator) : { status: 'login_needed' }), 8000);
       observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
       check();
     });
@@ -146,7 +146,7 @@
     bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:10px 14px;border-radius:8px;background:#172133;color:#fff;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.35)';
 
     const tip = document.createElement('span');
-    const defaultTip = '点击「复制 Clash 订阅链接」定位。按住 Alt 或点右侧暂停可先展开下拉菜单，按 Esc 取消。';
+    const defaultTip = '点击「复制订阅链接」定位。按住 Alt 或点右侧暂停可先展开下拉菜单，按 Esc 取消。';
     tip.textContent = defaultTip;
 
     const toggleBtn = document.createElement('button');
@@ -190,11 +190,11 @@
       event.stopImmediatePropagation();
       const result = event.target ? pointedField(event.target, field) : { status: 'field_missing' };
       if (result.status === 'dropdown_toggle') {
-        tip.textContent = '这是下拉菜单按钮：先点「暂停拾取(展开菜单)」或按住 Alt 点击展开，再点击「复制 Clash 订阅链接」。';
+        tip.textContent = '这是下拉菜单按钮：先点「暂停拾取(展开菜单)」或按住 Alt 点击展开，再点击「复制订阅链接」。';
         return;
       }
       if (result.status === 'unsafe_control') {
-        tip.textContent = '已拦截：不能定位包含“重置”字样的按钮，请改选「复制 Clash 订阅链接」。';
+        tip.textContent = '已拦截：不能定位包含“重置”字样的按钮，请改选「复制订阅链接」。';
         return;
       }
       endPicker(result);
@@ -212,7 +212,7 @@
       event.stopPropagation();
       paused = !paused;
       tip.textContent = paused
-        ? '已暂停拾取：现在可以点击「Clash 订阅链接」展开菜单，展开后点「继续拾取目标」。'
+        ? '已暂停拾取：现在可以点击菜单展开，展开后点「继续拾取目标」。'
         : defaultTip;
       syncToggle();
     });
@@ -242,7 +242,7 @@
   }
 
   browser.runtime.onMessage.addListener((message) => {
-    if (!isPanel(location.href)) return Promise.resolve({ status: 'login_needed' });
+    if (!isValidPanelUrl(location.href)) return Promise.resolve({ status: 'login_needed' });
     if (message?.action === 'extract') return readWhenReady(message.locator);
     if (message?.action === 'mark-element') {
       startPicker(message.nonce, message.field);

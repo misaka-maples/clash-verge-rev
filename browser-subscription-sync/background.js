@@ -56,12 +56,24 @@ async function sendLink(activeSetup, candidate) {
   }
 }
 
-async function waitForPanel(tabId) {
+async function waitForPanel(tabId, targetPanelUrl) {
   const expires = Date.now() + 25000;
+  const loginRe = /(?:^|\/|#\/)(?:login|signin|sign-in|auth\/login|passport)(?:\/|\?|$)/i;
+  let targetRoute = '';
+  try {
+    const parsed = new URL(targetPanelUrl);
+    targetRoute = parsed.pathname + parsed.hash;
+  } catch {}
   while (Date.now() < expires) {
     const tab = await browser.tabs.get(tabId);
     if (tab.status === 'complete' && tab.url && /^https?:/.test(tab.url)) {
-      return sync.isPanel(tab.url) ? 'ready' : 'login_needed';
+      if (!sync.isValidPanelUrl(tab.url)) return 'login_needed';
+      try {
+        const cur = new URL(tab.url);
+        const curRoute = cur.pathname + cur.hash;
+        if (loginRe.test(curRoute) && !loginRe.test(targetRoute)) return 'login_needed';
+      } catch {}
+      return 'ready';
     }
     await new Promise((resolve) => setTimeout(resolve, 350));
   }
@@ -213,11 +225,13 @@ async function check() {
   let activeSetup;
   try {
     activeSetup = await setup();
-    if (!activeSetup?.locator) return { status: activeSetup ? 'select_field' : 'pair_first' };
+    if (!activeSetup?.locator || !sync.isValidPanelUrl(activeSetup.panelUrl)) {
+      return { status: activeSetup ? 'select_field' : 'pair_first' };
+    }
     await record('checking', activeSetup.revision);
-    const tab = await browser.tabs.create({ url: sync.panelUrl, active: false });
+    const tab = await browser.tabs.create({ url: activeSetup.panelUrl, active: false });
     tabId = tab.id;
-    const page = await waitForPanel(tabId);
+    const page = await waitForPanel(tabId, activeSetup.panelUrl);
     if (page !== 'ready') return record(page, activeSetup.revision);
     await injectCollector(tabId);
     let result = await browser.tabs.sendMessage(tabId, { action: 'extract', locator: activeSetup.locator });
@@ -241,7 +255,7 @@ async function check() {
 }
 
 function isOwnPage(tab) {
-  return tab?.id !== undefined && sync.isPanel(tab.url);
+  return tab?.id !== undefined && sync.isValidPanelUrl(tab.url);
 }
 
 async function beginPick(field) {
@@ -265,7 +279,7 @@ async function beginPick(field) {
 async function picked(message, sender) {
   const pick = (await browser.storage.session.get('pick')).pick;
   if (!pick || pick.nonce !== message.nonce || pick.tabId !== sender.tab?.id ||
-      !sync.isPanel(sender.url) || Date.now() > pick.deadline) return undefined;
+      !sync.isValidPanelUrl(sender.url) || Date.now() > pick.deadline) return undefined;
   await browser.storage.session.remove('pick');
   const activeSetup = await setup();
   if (activeSetup?.revision !== pick.revision) return { status: 'setup_changed' };
@@ -273,7 +287,9 @@ async function picked(message, sender) {
     const errors = ['picker_cancelled', 'unsafe_control', 'field_missing', 'ambiguous_field', 'invalid_selector'];
     return record(errors.includes(message.status) ? message.status : 'invalid_selector', activeSetup.revision);
   }
-  await browser.storage.local.set({ setup: { ...activeSetup, locator: message.locator, revision: crypto.randomUUID() } });
+  await browser.storage.local.set({
+    setup: { ...activeSetup, panelUrl: sender.url, locator: message.locator, revision: crypto.randomUUID() },
+  });
   await updateAlarm();
   return check();
 }
@@ -303,7 +319,15 @@ browser.runtime.onMessage.addListener((message, sender) => {
         const activeSetup = await setup();
         if (!activeSetup) return { status: 'pair_first' };
         if (!sync.validateLocator(message.locator)) return { status: 'invalid_selector' };
-        await browser.storage.local.set({ setup: { ...activeSetup, locator: message.locator, revision: crypto.randomUUID() } });
+        let panelUrl = activeSetup.panelUrl;
+        if (!sync.isValidPanelUrl(panelUrl)) {
+          const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+          if (sync.isValidPanelUrl(tab?.url)) panelUrl = tab.url;
+        }
+        if (!sync.isValidPanelUrl(panelUrl)) return { status: 'open_panel' };
+        await browser.storage.local.set({
+          setup: { ...activeSetup, panelUrl, locator: message.locator, revision: crypto.randomUUID() },
+        });
         await updateAlarm();
         return check();
       })();

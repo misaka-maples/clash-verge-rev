@@ -15,6 +15,7 @@ import type {
   ProfileSelection,
   ProfilePatch,
   ProfileCreate,
+  WebviewProxyMode,
 } from './bindings'
 
 export type {
@@ -28,6 +29,7 @@ export type {
   ListenerTransport,
   ListenerProbe,
   UnlockItem,
+  WebviewProxyMode,
 } from './bindings'
 
 export async function copyClashEnv() {
@@ -98,19 +100,30 @@ export async function getBrowserSubscriptionStatus(index: string) {
   return commands.getBrowserSubscriptionStatus(index)
 }
 
-export async function openWebviewSubscriptionSetup(index: string) {
-  return commands.openWebviewSubscriptionSetup(index)
+export async function openWebviewSubscriptionSetup(
+  index: string,
+  panelUrl: string,
+  proxyMode: WebviewProxyMode,
+) {
+  return commands.openWebviewSubscriptionSetup(index, panelUrl, proxyMode)
 }
 
 export async function checkWebviewSubscription(index: string) {
   return commands.checkWebviewSubscription(index)
 }
 
-export async function updateWebviewSubscriptionInterval(
+export async function updateWebviewSubscriptionConfig(
   index: string,
-  intervalMinutes: number,
+  panelUrl: string | null,
+  proxyMode: WebviewProxyMode | null,
+  intervalMinutes: number | null,
 ) {
-  return commands.updateWebviewSubscriptionInterval(index, intervalMinutes)
+  return commands.updateWebviewSubscriptionConfig(
+    index,
+    panelUrl,
+    proxyMode,
+    intervalMinutes,
+  )
 }
 
 export async function disableWebviewSubscription(

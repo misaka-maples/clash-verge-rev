@@ -79,7 +79,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_browser_subscription_status,
             cmd::open_webview_subscription_setup,
             cmd::check_webview_subscription,
-            cmd::update_webview_subscription_interval,
+            cmd::update_webview_subscription_config,
             cmd::disable_webview_subscription,
             cmd::create_profile,
             cmd::import_profile,

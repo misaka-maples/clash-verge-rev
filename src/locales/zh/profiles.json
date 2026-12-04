@@ -112,13 +112,22 @@
   "modals": {
     "browserSync": {
       "title": "自动订阅同步",
-      "webviewInstructions": "在 Clash 内置窗口登录一次 iKuuu 并定位「复制 Clash 订阅链接」，之后无需打开 Firefox，Clash 会按周期在后台静默检查并热更新原订阅。首次仅核对现有链接，不重置。",
+      "webviewInstructions": "填写任意机场或面板的 HTTPS 登录地址并在 Clash 内置窗口登录一次，定位「复制 Clash 订阅链接」控件后，Clash 会按周期在后台静默检查并热更新原订阅。首次仅核对现有链接，不重置。",
+      "panelUrlLabel": "面板登录地址",
+      "panelUrlPlaceholder": "https://your-panel.example/user",
+      "panelUrlRequired": "请先填写面板的 HTTPS 登录地址。",
+      "proxyModeLabel": "WebView 访问方式",
+      "proxyModes": {
+        "direct": "直连打开（推荐国内可直连面板）",
+        "clash": "通过本机 Clash 代理打开（适合海外面板）"
+      },
       "openLoginWindow": "打开内置登录与定位窗口",
       "checkNow": "立即检查",
       "stopSync": "停止同步",
       "clearSession": "清除登录态",
       "intervalLabel": "检查间隔（分钟）",
       "locatorLabel": "已保存定位",
+      "targetUrlLabel": "定位页面",
       "lastCheckedLabel": "上次检查",
       "statusLabel": "当前状态",
       "status": {
@@ -140,14 +149,14 @@
       },
       "disabledNotice": "已停止内置自动同步",
       "clearedNotice": "已停止同步并清除内置登录态",
-      "webviewFailed": "操作失败。请确认这是带链接令牌的 iKuuu HTTPS 订阅。",
+      "webviewFailed": "操作失败。请确认当前为远程 HTTPS 订阅且面板地址有效。",
       "firefoxAccordion": "Firefox 扩展配对码（兼容模式）",
-      "instructions": "为这份订阅生成配对码，粘贴到 Firefox 的配套扩展，然后在 iKuuu 用户中心选定链接位置。首次读取只核对现有订阅。生成新配对码会停用旧配对码。",
+      "instructions": "为这份订阅生成配对码，粘贴到 Firefox 的配套扩展，然后在面板页面选定订阅链接控件。首次读取只核对现有订阅。生成新配对码会停用旧配对码。",
       "code": "配对码",
       "generate": "生成配对码",
       "revoke": "解除配对",
       "revoked": "已解除 Firefox 配对",
-      "failed": "无法更改 Firefox 配对。请核对这份订阅是否为带链接令牌的 HTTPS 订阅。"
+      "failed": "无法更改 Firefox 配对。请核对这份订阅是否为有效的远程 HTTPS 订阅。"
     },
     "profileForm": {
       "title": {

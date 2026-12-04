@@ -1,9 +1,9 @@
 use super::{
     browser_sync::{
-        self, BrowserSubscriptionStatus, DEFAULT_PANEL_URL, LOGIN_WINDOW_LABEL, WORKER_WINDOW_LABEL, WebviewLocator,
+        self, BrowserSubscriptionStatus, LOGIN_WINDOW_LABEL, WORKER_WINDOW_LABEL, WebviewLocator, WebviewProxyMode,
         keys_match, normalize_subscription_url,
     },
-    dirs, server,
+    server,
 };
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
@@ -18,7 +18,6 @@ use tokio::sync::mpsc;
 
 const REPORT_HOST: &str = "cv-sync.invalid";
 const REPORT_PATH: &str = "/report";
-const WEBVIEW_PROFILE_DIR: &str = "webview-sync-profile";
 
 static WEBVIEW_RUN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static CHECKING: AtomicBool = AtomicBool::new(false);
@@ -49,6 +48,9 @@ enum WebviewMessage {
     Picked {
         selector: String,
         field: String,
+        page_url: String,
+        #[serde(default)]
+        trigger_selector: Option<String>,
     },
     Extracted {
         url: String,
@@ -60,8 +62,8 @@ enum WebviewMessage {
     },
 }
 
-fn webview_data_dir() -> Result<PathBuf> {
-    let dir = dirs::preinit_app_data_dir()?.join(WEBVIEW_PROFILE_DIR);
+fn webview_data_dir(uid: &str) -> Result<PathBuf> {
+    let dir = browser_sync::webview_profile_dir(uid)?;
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]
     {
@@ -69,6 +71,16 @@ fn webview_data_dir() -> Result<PathBuf> {
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
     Ok(dir)
+}
+
+async fn resolve_webview_proxy_uri(mode: WebviewProxyMode) -> Option<String> {
+    match mode {
+        WebviewProxyMode::Direct => None,
+        WebviewProxyMode::Clash => {
+            let port = crate::config::MixedPort::desired().await;
+            Some(format!("http://127.0.0.1:{port}"))
+        }
+    }
 }
 
 fn parse_report_url(url: &Url, expected_nonce: &str) -> Option<WebviewMessage> {
@@ -127,13 +139,21 @@ async fn destroy_window_and_wait(label: &str) {
 }
 
 #[cfg(target_os = "linux")]
-fn configure_direct_webview_and_load(win: &tauri::WebviewWindow, target_url: &str) {
-    use webkit2gtk::{NetworkProxyMode, WebViewExt as _, WebsiteDataManagerExt as _};
+fn configure_webview_and_load(win: &tauri::WebviewWindow, target_url: &str, proxy_uri: Option<String>) {
+    use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebViewExt as _, WebsiteDataManagerExt as _};
     let target = target_url.to_string();
     let _ = win.with_webview(move |platform_webview| {
         let webview = platform_webview.inner();
         if let Some(dm) = webview.website_data_manager() {
-            dm.set_network_proxy_settings(NetworkProxyMode::NoProxy, None);
+            if let Some(ref uri) = proxy_uri {
+                let mut settings = NetworkProxySettings::new(
+                    Some(uri.as_str()),
+                    &["localhost", "127.0.0.1", "cv-sync.invalid"],
+                );
+                dm.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut settings));
+            } else {
+                dm.set_network_proxy_settings(NetworkProxyMode::NoProxy, None);
+            }
         }
         webview.connect_load_failed(|_view, _event, uri, err| {
             logging!(warn, Type::Setup, "内置同步 WebView 加载失败 ({uri}): {err}");
@@ -148,32 +168,30 @@ fn configure_direct_webview_and_load(win: &tauri::WebviewWindow, target_url: &st
 }
 
 #[cfg(not(target_os = "linux"))]
-fn configure_direct_webview_and_load(win: &tauri::WebviewWindow, target_url: &str) {
+fn configure_webview_and_load(win: &tauri::WebviewWindow, target_url: &str, _proxy_uri: Option<String>) {
     if let Ok(url) = Url::parse(target_url) {
         let _ = win.navigate(url);
     }
 }
 
-pub(crate) async fn open_setup_window(uid: String) -> Result<()> {
-    browser_sync::ensure_webview_binding(&uid).await?;
+pub(crate) async fn open_setup_window(uid: String, panel_url: String, proxy_mode: WebviewProxyMode) -> Result<()> {
+    let (normalized_panel, proxy_mode) = browser_sync::prepare_webview_setup(&uid, &panel_url, proxy_mode).await?;
     let app_handle = crate::core::handle::Handle::app_handle();
-    if let Some(existing) = app_handle.get_webview_window(LOGIN_WINDOW_LABEL) {
-        let _ = existing.show();
-        let _ = existing.set_focus();
-        return Ok(());
-    }
 
     let _guard = WEBVIEW_RUN_LOCK.lock().await;
+    destroy_window_and_wait(LOGIN_WINDOW_LABEL).await;
     destroy_window_and_wait(WORKER_WINDOW_LABEL).await;
     let nonce = server::random_token()?;
-    let data_dir = webview_data_dir()?;
+    let data_dir = webview_data_dir(&uid)?;
+    let proxy_uri = resolve_webview_proxy_uri(proxy_mode).await;
     let blank_url = Url::parse("about:blank")?;
     let script = build_picker_script(&nonce);
     let (tx, mut rx) = mpsc::unbounded_channel();
     let nav_filter = build_navigation_filter(nonce, tx.clone(), false);
 
-    let win = WebviewWindowBuilder::new(app_handle, LOGIN_WINDOW_LABEL, WebviewUrl::External(blank_url))
-        .title("iKuuu 登录与链接定位 - Clash Verge")
+    #[cfg_attr(target_os = "linux", allow(unused_mut))]
+    let mut builder = WebviewWindowBuilder::new(app_handle, LOGIN_WINDOW_LABEL, WebviewUrl::External(blank_url))
+        .title("订阅面板登录与链接定位 - Clash Verge")
         .inner_size(1100.0, 760.0)
         .center()
         .decorations(true)
@@ -187,11 +205,18 @@ pub(crate) async fn open_setup_window(uid: String) -> Result<()> {
                 PageLoadEvent::Finished => "finished",
             };
             logging!(debug, Type::Setup, "内置登录窗口页面加载({stage}): {}", payload.url());
-        })
+        });
+
+    #[cfg(not(target_os = "linux"))]
+    if let Some(proxy_url) = proxy_uri.as_deref().and_then(|u| Url::parse(u).ok()) {
+        builder = builder.proxy_url(proxy_url);
+    }
+
+    let win = builder
         .build()
         .map_err(|e| anyhow::anyhow!("failed to open login window: {e}"))?;
 
-    configure_direct_webview_and_load(&win, DEFAULT_PANEL_URL);
+    configure_webview_and_load(&win, &normalized_panel, proxy_uri);
 
     win.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
@@ -205,9 +230,18 @@ pub(crate) async fn open_setup_window(uid: String) -> Result<()> {
     crate::process::AsyncHandler::spawn(move || async move {
         while let Some(msg) = rx.recv().await {
             match msg {
-                WebviewMessage::Picked { selector, field } => {
-                    let locator = WebviewLocator { selector, field };
-                    if let Err(err) = browser_sync::save_webview_locator(&uid, locator).await {
+                WebviewMessage::Picked {
+                    selector,
+                    field,
+                    page_url,
+                    trigger_selector,
+                } => {
+                    let locator = WebviewLocator {
+                        selector,
+                        field,
+                        trigger_selector,
+                    };
+                    if let Err(err) = browser_sync::save_webview_locator(&uid, locator, &page_url).await {
                         logging!(warn, Type::Setup, "保存内置 WebView 定位失败: {err:#}");
                         continue;
                     }
@@ -234,18 +268,20 @@ pub(crate) async fn check_now(uid: String) -> Result<BrowserSubscriptionStatus> 
 
     let _run_guard = WEBVIEW_RUN_LOCK.lock().await;
     let _checking_guard = CheckingGuard::acquire();
-    let locator = browser_sync::get_webview_locator(&uid).await?;
+    let (locator, target_url, proxy_mode) = browser_sync::get_webview_check_target(&uid).await?;
     let nonce = server::random_token()?;
-    let data_dir = webview_data_dir()?;
+    let data_dir = webview_data_dir(&uid)?;
+    let proxy_uri = resolve_webview_proxy_uri(proxy_mode).await;
     let blank_url = Url::parse("about:blank")?;
-    let script = build_worker_script(&nonce, &locator)?;
+    let script = build_worker_script(&nonce, &locator, &target_url)?;
 
     destroy_window_and_wait(WORKER_WINDOW_LABEL).await;
 
     let (tx, mut rx) = mpsc::unbounded_channel();
     let nav_filter = build_navigation_filter(nonce, tx.clone(), true);
 
-    let win = WebviewWindowBuilder::new(app_handle, WORKER_WINDOW_LABEL, WebviewUrl::External(blank_url))
+    #[cfg_attr(target_os = "linux", allow(unused_mut))]
+    let mut builder = WebviewWindowBuilder::new(app_handle, WORKER_WINDOW_LABEL, WebviewUrl::External(blank_url))
         .title("Clash Verge Sync Worker")
         .inner_size(1024.0, 768.0)
         .decorations(false)
@@ -261,11 +297,18 @@ pub(crate) async fn check_now(uid: String) -> Result<BrowserSubscriptionStatus> 
                 PageLoadEvent::Finished => "finished",
             };
             logging!(debug, Type::Setup, "后台检查窗口页面加载({stage}): {}", payload.url());
-        })
+        });
+
+    #[cfg(not(target_os = "linux"))]
+    if let Some(proxy_url) = proxy_uri.as_deref().and_then(|u| Url::parse(u).ok()) {
+        builder = builder.proxy_url(proxy_url);
+    }
+
+    let win = builder
         .build()
         .map_err(|e| anyhow::anyhow!("failed to start sync worker window: {e}"))?;
 
-    configure_direct_webview_and_load(&win, DEFAULT_PANEL_URL);
+    configure_webview_and_load(&win, &target_url, proxy_uri);
 
     win.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
@@ -360,7 +403,7 @@ fn build_picker_script(nonce: &str) -> String {
     let nonce_json = serde_json::to_string(nonce).unwrap_or_else(|_| "\"\"".to_string());
     format!(
         r#"(() => {{
-  if (window.top !== window || location.origin !== 'https://ikuuu.top') return;
+  if (window.top !== window || location.protocol !== 'https:') return;
   if (window.__cvPickerReady) return;
   window.__cvPickerReady = true;
   const NONCE = {nonce_json};
@@ -377,8 +420,9 @@ fn build_picker_script(nonce: &str) -> String {
     window.location.assign(url);
   }}
 
-  function isPanelPath() {{
-    return ['/user', '/user/'].includes(location.pathname);
+  function hasPasswordInput() {{
+    return Array.from(document.querySelectorAll('input[type="password"]'))
+      .some((el) => el.offsetParent !== null);
   }}
 
   function isUnsafeControl(el) {{
@@ -395,10 +439,11 @@ fn build_picker_script(nonce: &str) -> String {
     return Boolean(el?.matches?.('[data-toggle="dropdown"],[data-bs-toggle="dropdown"],[aria-haspopup="true"]'));
   }}
 
-  function normalizeSubscription(value) {{
+  function normalizeSubscription(value, ignoreSamePage = true) {{
     if (typeof value !== 'string') return null;
     const text = value.trim();
     if (!text || text.length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(text)) return null;
+    if (/^(?:#|javascript:)/i.test(text)) return null;
     try {{
       let url = new URL(text);
       if (['clash:', 'clash-verge:', 'clashmeta:'].includes(url.protocol)) {{
@@ -408,7 +453,12 @@ fn build_picker_script(nonce: &str) -> String {
         if (links.length !== 1 || links[0].length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(links[0])) return null;
         url = new URL(links[0]);
       }}
-      if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return null;
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) return null;
+      const host = url.hostname.toLowerCase();
+      if (!host.includes('.') || host === 'localhost' || host.endsWith('.localhost') ||
+          host.endsWith('.local') || host.endsWith('.invalid') || host.endsWith('.internal')) return null;
+      if (url.pathname === '/' && url.search === '') return null;
+      if (ignoreSamePage && (url.origin + url.pathname + url.search) === (location.origin + location.pathname + location.search)) return null;
       return url.href;
     }} catch {{
       return null;
@@ -416,9 +466,13 @@ fn build_picker_script(nonce: &str) -> String {
   }}
 
   function readField(el, field) {{
+    if (field === 'href') {{
+      const attr = el.getAttribute?.('href');
+      if (!attr || attr.trim() === '#' || /^\s*javascript:/i.test(attr)) return null;
+    }}
     const raw = field === 'text' ? el.textContent : field === 'value' ? el.value :
       field === 'href' && typeof el.href === 'string' ? el.href : el.getAttribute?.(field);
-    return normalizeSubscription(raw);
+    return normalizeSubscription(raw, field === 'href');
   }}
 
   function selectorFor(element) {{
@@ -453,6 +507,8 @@ fn build_picker_script(nonce: &str) -> String {
       return;
     }}
     let picking = false;
+    let lastTriggerSelector = null;
+    let lastTriggerHref = '';
 
     const highlight = document.createElement('div');
     highlight.style.cssText = 'position:fixed;display:none;pointer-events:none;z-index:2147483646;border:2px solid #2563eb;background:rgba(37,99,235,0.14);border-radius:4px;box-sizing:border-box';
@@ -467,24 +523,29 @@ fn build_picker_script(nonce: &str) -> String {
     toggleBtn.style.cssText = 'flex:none;padding:5px 12px;border:1px solid rgba(255,255,255,0.35);border-radius:6px;color:#fff;font:12px system-ui,sans-serif;cursor:pointer';
 
     function refreshBar() {{
-      if (!isPanelPath()) {{
-        picking = false;
-        highlight.style.display = 'none';
-        toggleBtn.style.display = 'none';
-        tip.textContent = '请先登录 iKuuu 账号；进入用户中心后即可定位「复制 Clash 订阅链接」控件。';
-        return;
-      }}
       toggleBtn.style.display = 'inline-block';
       if (picking) {{
         toggleBtn.textContent = '暂停定位(展开菜单)';
         toggleBtn.style.background = '#2563eb';
-        tip.textContent = '正在定位：请点击「复制 Clash 订阅链接」（按住 Alt 可透传点击展开菜单）。';
+        tip.textContent = '正在定位：请点击「复制订阅链接」控件（按住 Alt 可透传点击展开菜单）。';
+      }} else if (hasPasswordInput()) {{
+        highlight.style.display = 'none';
+        toggleBtn.textContent = '开始定位';
+        toggleBtn.style.background = '#16a34a';
+        tip.textContent = '请先完成登录并进入订阅页面；如需展开下拉菜单请先点开，再点右侧「开始定位」。';
       }} else {{
         highlight.style.display = 'none';
         toggleBtn.textContent = '开始定位';
         toggleBtn.style.background = '#16a34a';
-        tip.textContent = '请先点开「Clash 订阅链接」展开菜单，再点右侧「开始定位」并点击「复制 Clash 订阅链接」。';
+        tip.textContent = '请先进入订阅页面并展开所需菜单，再点右侧「开始定位」并点击「复制 Clash 订阅链接」。';
       }}
+    }}
+
+    function reportPicked(selector, field) {{
+      const trigger_selector = (lastTriggerHref === location.href && lastTriggerSelector && lastTriggerSelector !== selector)
+        ? lastTriggerSelector
+        : null;
+      report({{ kind: 'picked', selector, field, page_url: location.href, trigger_selector }});
     }}
 
     toggleBtn.addEventListener('click', (e) => {{
@@ -519,7 +580,18 @@ fn build_picker_script(nonce: &str) -> String {
       }}, true);
 
       window.addEventListener('click', (event) => {{
-        if (!picking || event.altKey || bar.contains(event.target)) return;
+        if (bar.contains(event.target)) return;
+        if (!picking || event.altKey) {{
+          const trigger = event.target?.closest?.('button,a,[role="button"],.dropdown-toggle,.ant-dropdown-trigger,.el-dropdown,.n-dropdown,[aria-haspopup="true"]');
+          if (trigger && !isUnsafeControl(trigger)) {{
+            const sel = selectorFor(trigger);
+            if (sel) {{
+              lastTriggerSelector = sel;
+              lastTriggerHref = location.href;
+            }}
+          }}
+          return;
+        }}
         event.preventDefault();
         event.stopImmediatePropagation();
         const target = event.target;
@@ -534,7 +606,7 @@ fn build_picker_script(nonce: &str) -> String {
             if (new Set(candidates.map((c) => c.url)).size === 1) {{
               const selector = selectorFor(node);
               if (selector) {{
-                report({{ kind: 'picked', selector, field: candidates[0].field }});
+                reportPicked(selector, candidates[0].field);
                 return;
               }}
             }}
@@ -544,15 +616,15 @@ fn build_picker_script(nonce: &str) -> String {
 
         const control = target.closest?.('a,button,[role="button"],[onclick],.dropdown-item,input') || target;
         if (!control || control === document.body || control === document.documentElement) {{
-          tip.textContent = '未能识别该元素，请点击「复制 Clash 订阅链接」按钮。';
+          tip.textContent = '未能识别该元素，请点击「复制订阅链接」按钮。';
           return;
         }}
         if (isDropdownToggle(control)) {{
-          tip.textContent = '这是下拉菜单按钮：请先点「暂停定位(展开菜单)」展开它，再点「开始定位」并选「复制 Clash 订阅链接」。';
+          tip.textContent = '这是下拉菜单按钮：请先点「暂停定位(展开菜单)」展开它，再点「开始定位」并选「复制订阅链接」。';
           return;
         }}
         if (isUnsafeControl(control)) {{
-          tip.textContent = '已拦截：不能定位包含“重置”字样的按钮，请改选「复制 Clash 订阅链接」。';
+          tip.textContent = '已拦截：不能定位包含“重置”字样的按钮，请改选「复制订阅链接」。';
           return;
         }}
         const selector = selectorFor(control);
@@ -560,7 +632,7 @@ fn build_picker_script(nonce: &str) -> String {
           tip.textContent = '未能生成唯一选择器，请重试。';
           return;
         }}
-        report({{ kind: 'picked', selector, field: 'click-copy' }});
+        reportPicked(selector, 'click-copy');
       }}, true);
 
       window.addEventListener('popstate', refreshBar);
@@ -581,10 +653,12 @@ fn build_picker_script(nonce: &str) -> String {
     )
 }
 
-fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> {
+fn build_worker_script(nonce: &str, locator: &WebviewLocator, target_url: &str) -> Result<String> {
     let nonce_json = serde_json::to_string(nonce)?;
     let selector_json = serde_json::to_string(&locator.selector)?;
     let field_json = serde_json::to_string(&locator.field)?;
+    let target_url_json = serde_json::to_string(target_url)?;
+    let trigger_selector_json = serde_json::to_string(&locator.trigger_selector)?;
     Ok(format!(
         r#"(() => {{
   if (window.top !== window || location.href === 'about:blank') return;
@@ -593,6 +667,8 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
   const NONCE = {nonce_json};
   const SELECTOR = {selector_json};
   const FIELD = {field_json};
+  const TARGET_URL = {target_url_json};
+  const TRIGGER_SELECTOR = {trigger_selector_json};
   let finished = false;
 
   function report(msg) {{
@@ -603,8 +679,19 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
     window.location.assign(url);
   }}
 
-  function isPanel() {{
-    return location.origin === 'https://ikuuu.top' && ['/user', '/user/'].includes(location.pathname);
+  function isLikelyLoginPage() {{
+    const hasVisiblePw = Array.from(document.querySelectorAll('input[type="password"]'))
+      .some((el) => el.offsetParent !== null);
+    if (hasVisiblePw) return true;
+    try {{
+      const targetParsed = new URL(TARGET_URL);
+      const loginRe = /(?:^|\/|#\/)(?:login|signin|sign-in|auth\/login|passport)(?:\/|\?|$)/i;
+      const currentRoute = location.pathname + location.hash;
+      const targetRoute = targetParsed.pathname + targetParsed.hash;
+      return loginRe.test(currentRoute) && !loginRe.test(targetRoute);
+    }} catch {{
+      return false;
+    }}
   }}
 
   function isUnsafeControl(el) {{
@@ -617,18 +704,11 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
     return /(?:重置|\breset\b)/i.test(label);
   }}
 
-  function looksLikeSubscription(raw) {{
-    if (typeof raw !== 'string') return false;
-    const text = raw.trim();
-    if (!text || text.length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(text)) return false;
-    if (/^(?:clash|clash-verge|clashmeta):\/\//i.test(text)) return true;
-    return /^https:\/\//i.test(text) && (text.includes('/link/') || text.includes('clash='));
-  }}
-
-  function normalizeSubscription(value) {{
+  function normalizeSubscription(value, ignoreSamePage = true) {{
     if (typeof value !== 'string') return null;
     const text = value.trim();
     if (!text || text.length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(text)) return null;
+    if (/^(?:#|javascript:)/i.test(text)) return null;
     try {{
       let url = new URL(text);
       if (['clash:', 'clash-verge:', 'clashmeta:'].includes(url.protocol)) {{
@@ -638,30 +718,57 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
         if (links.length !== 1 || links[0].length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(links[0])) return null;
         url = new URL(links[0]);
       }}
-      if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return null;
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) return null;
+      const host = url.hostname.toLowerCase();
+      if (!host.includes('.') || host === 'localhost' || host.endsWith('.localhost') ||
+          host.endsWith('.local') || host.endsWith('.invalid') || host.endsWith('.internal')) return null;
+      if (url.pathname === '/' && url.search === '') return null;
+      if (ignoreSamePage && (url.origin + url.pathname + url.search) === (location.origin + location.pathname + location.search)) return null;
       return url.href;
     }} catch {{
       return null;
     }}
   }}
 
+  function looksLikeSubscription(raw) {{
+    if (typeof raw !== 'string') return false;
+    const text = raw.trim();
+    if (!text || text.length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(text)) return false;
+    if (/^(?:clash|clash-verge|clashmeta):\/\/install-config/i.test(text)) return true;
+    const normalized = normalizeSubscription(text, true);
+    if (!normalized) return false;
+    try {{
+      const u = new URL(normalized);
+      if (u.href === TARGET_URL) return false;
+      return !/\.(?:js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|map)$/i.test(u.pathname);
+    }} catch {{
+      return false;
+    }}
+  }}
+
   function readField(el, field) {{
+    if (field === 'href') {{
+      const attr = el.getAttribute?.('href');
+      if (!attr || attr.trim() === '#' || /^\s*javascript:/i.test(attr)) return null;
+    }}
     const raw = field === 'text' ? el.textContent : field === 'value' ? el.value :
       field === 'href' && typeof el.href === 'string' ? el.href : el.getAttribute?.(field);
-    return normalizeSubscription(raw);
+    return normalizeSubscription(raw, field === 'href');
   }}
 
   function extractInlineUrl(el) {{
-    for (const attr of ['data-clipboard-text', 'href', 'data-url', 'data-link']) {{
-      const hit = normalizeSubscription(el.getAttribute?.(attr));
-      if (hit) return hit;
+    for (const attr of ['data-clipboard-text', 'data-url', 'data-link', 'data-sub', 'href']) {{
+      const raw = el.getAttribute?.(attr);
+      if (attr === 'href' && (!raw || raw.trim() === '#' || /^\s*javascript:/i.test(raw))) continue;
+      const hit = normalizeSubscription(raw, attr === 'href');
+      if (hit && looksLikeSubscription(hit)) return hit;
     }}
     const onclick = el.getAttribute?.('onclick');
     if (typeof onclick === 'string' && onclick) {{
-      const match = onclick.match(/(?:https:\/\/[a-z0-9.-]+\/link\/[A-Za-z0-9_-]{{8,160}}\?[^'"\s)]+|clash(?:meta|-verge)?:\/\/install-config\?[^'"\s)]+)/i);
-      if (match) {{
-        const hit = normalizeSubscription(match[0]);
-        if (hit) return hit;
+      const matches = onclick.match(/(?:clash(?:meta|-verge)?:\/\/install-config\?[^'"\s)]+|https:\/\/[^'"\s)]+)/ig) || [];
+      for (const candidate of matches) {{
+        const hit = normalizeSubscription(candidate, false);
+        if (hit && looksLikeSubscription(hit)) return hit;
       }}
     }}
     return null;
@@ -878,24 +985,23 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
   }}
 
   function runExtraction() {{
-    if (!isPanel() || document.querySelector('input[type="password"]')) {{
-      report({{ kind: 'status', status: 'login_needed' }});
-      return;
-    }}
-
     let triggered = false;
+    let triggerClicked = false;
+    let pageSettled = false;
+    const startedAt = Date.now();
+    let settledTimer = null;
+    let triggerTimer = null;
+
     function finish(msg) {{
       observer.disconnect();
       clearTimeout(timeout);
+      if (settledTimer) clearTimeout(settledTimer);
+      if (triggerTimer) clearTimeout(triggerTimer);
       report(msg);
     }}
 
     function probe(isTimeout) {{
       if (finished || triggered) return;
-      if (!isPanel() || document.querySelector('input[type="password"]')) {{
-        finish({{ kind: 'status', status: 'login_needed' }});
-        return;
-      }}
       let matches;
       try {{
         matches = document.querySelectorAll(SELECTOR);
@@ -908,7 +1014,23 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
         return;
       }}
       if (matches.length === 0) {{
-        if (isTimeout) finish({{ kind: 'status', status: 'element_missing' }});
+        if (TRIGGER_SELECTOR && !triggerClicked && (Date.now() - startedAt >= 3000 || isTimeout)) {{
+          try {{
+            const tMatches = document.querySelectorAll(TRIGGER_SELECTOR);
+            if (tMatches.length === 1 && !isUnsafeControl(tMatches[0])) {{
+              triggerClicked = true;
+              tMatches[0].click();
+              return;
+            }}
+          }} catch {{}}
+        }}
+        if (isTimeout) {{
+          finish({{ kind: 'status', status: isLikelyLoginPage() ? 'login_needed' : 'element_missing' }});
+          return;
+        }}
+        if (pageSettled && isLikelyLoginPage()) {{
+          finish({{ kind: 'status', status: 'login_needed' }});
+        }}
         return;
       }}
       const el = matches[0];
@@ -920,6 +1042,8 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
         triggered = true;
         observer.disconnect();
         clearTimeout(timeout);
+        if (settledTimer) clearTimeout(settledTimer);
+        if (triggerTimer) clearTimeout(triggerTimer);
         void extractByClickWithRetry(el).then(report);
         return;
       }}
@@ -933,8 +1057,24 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator) -> Result<String> 
 
     const observer = new MutationObserver(() => probe(false));
     const timeout = setTimeout(() => probe(true), 15000);
+    if (TRIGGER_SELECTOR) {{
+      triggerTimer = setTimeout(() => probe(false), 3100);
+    }}
+    const markSettled = () => {{
+      settledTimer = setTimeout(() => {{
+        pageSettled = true;
+        probe(false);
+      }}, 1200);
+    }};
+    if (document.readyState === 'complete') {{
+      markSettled();
+    }} else {{
+      window.addEventListener('load', () => {{
+        probe(false);
+        markSettled();
+      }}, {{ once: true }});
+    }}
     observer.observe(document.documentElement, {{ subtree: true, childList: true, attributes: true, characterData: true }});
-    window.addEventListener('load', () => probe(false), {{ once: true }});
     probe(false);
   }}
 

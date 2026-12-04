@@ -328,6 +328,14 @@ export interface TranslationResources {
           lastCheckedLabel: string
           locatorLabel: string
           openLoginWindow: string
+          panelUrlLabel: string
+          panelUrlPlaceholder: string
+          panelUrlRequired: string
+          proxyModeLabel: string
+          proxyModes: {
+            clash: string
+            direct: string
+          }
           revoke: string
           revoked: string
           status: {
@@ -349,6 +357,7 @@ export interface TranslationResources {
           }
           statusLabel: string
           stopSync: string
+          targetUrlLabel: string
           title: string
           webviewFailed: string
           webviewInstructions: string

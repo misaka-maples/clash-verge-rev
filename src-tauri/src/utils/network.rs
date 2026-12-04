@@ -311,10 +311,14 @@ impl NetworkManager {
         timeout_secs: u64,
         user_agent: Option<String>,
     ) -> Result<HttpResponse> {
-        let origin = url.origin();
         let redirect = reqwest::redirect::Policy::custom(move |attempt| {
+            let valid_domain = attempt
+                .url()
+                .domain()
+                .is_some_and(super::browser_sync::is_allowed_public_domain);
             if attempt.previous().len() < 5
-                && attempt.url().origin() == origin
+                && attempt.url().scheme() == "https"
+                && valid_domain
                 && attempt.url().username().is_empty()
                 && attempt.url().password().is_none()
             {

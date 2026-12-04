@@ -112,13 +112,22 @@
   "modals": {
     "browserSync": {
       "title": "Auto Subscription Sync",
-      "webviewInstructions": "Sign in to iKuuu once inside Clash's built-in window and pick the \"Copy Clash Subscription Link\" control. Afterwards, Clash checks silently in the background without needing Firefox open, updating and hot-reloading this profile when the link changes. First check only verifies the existing link without resetting it.",
+      "webviewInstructions": "Enter any HTTPS subscription panel URL, sign in once inside Clash's built-in window, and pick the \"Copy Clash Subscription Link\" control. Clash will then check silently in the background and hot-reload this profile when the link rotates. First check only verifies the existing link without resetting it.",
+      "panelUrlLabel": "Panel Login URL",
+      "panelUrlPlaceholder": "https://your-panel.example/user",
+      "panelUrlRequired": "Enter the HTTPS panel login URL first.",
+      "proxyModeLabel": "WebView Network Mode",
+      "proxyModes": {
+        "direct": "Direct (recommended if reachable)",
+        "clash": "Via Clash local proxy (for blocked panels)"
+      },
       "openLoginWindow": "Open Built-in Login & Picker",
       "checkNow": "Check Now",
       "stopSync": "Stop Sync",
       "clearSession": "Clear Session",
       "intervalLabel": "Check Interval (minutes)",
       "locatorLabel": "Saved Locator",
+      "targetUrlLabel": "Captured Page",
       "lastCheckedLabel": "Last Checked",
       "statusLabel": "Current Status",
       "status": {
@@ -140,14 +149,14 @@
       },
       "disabledNotice": "Built-in auto sync stopped",
       "clearedNotice": "Sync stopped and built-in login session cleared",
-      "webviewFailed": "Operation failed. Check that this is an iKuuu HTTPS subscription.",
+      "webviewFailed": "Operation failed. Check that this is a valid remote HTTPS subscription and panel URL.",
       "firefoxAccordion": "Firefox Extension Pairing (Compatibility Mode)",
-      "instructions": "Generate a pairing code for this subscription, paste it into the Firefox companion, and select the link in the iKuuu user panel. The first check compares the existing subscription. Generating a new code revokes the previous code.",
+      "instructions": "Generate a pairing code for this subscription, paste it into the Firefox companion, and select the link control on your panel page. The first check compares the existing subscription. Generating a new code revokes the previous code.",
       "code": "Pairing code",
       "generate": "Generate pairing code",
       "revoke": "Revoke pairing",
       "revoked": "Firefox pairing revoked",
-      "failed": "Could not change the Firefox pairing. Check that this is an HTTPS subscription with a link token."
+      "failed": "Could not change the Firefox pairing. Check that this is a valid remote HTTPS subscription."
     },
     "profileForm": {
       "title": {

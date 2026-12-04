@@ -1,5 +1,4 @@
 globalThis.subscriptionSync = (() => {
-  const panelUrl = 'https://ikuuu.top/user';
   const staticFields = ['href', 'value', 'data-clipboard-text', 'text'];
   const fields = [...staticFields, 'click-copy'];
 
@@ -7,10 +6,17 @@ globalThis.subscriptionSync = (() => {
     return typeof value === 'string' && /(?:重置|\breset\b)/i.test(value);
   }
 
-  function isPanel(value) {
+  function isPublicHttpsHost(hostname) {
+    const lower = (hostname || '').toLowerCase();
+    return Boolean(lower) && lower.includes('.') && lower !== 'localhost' &&
+      !lower.endsWith('.localhost') && !lower.endsWith('.local') &&
+      !lower.endsWith('.invalid') && !lower.endsWith('.internal');
+  }
+
+  function isValidPanelUrl(value) {
     try {
       const url = new URL(value);
-      return url.origin === 'https://ikuuu.top' && ['/user', '/user/'].includes(url.pathname);
+      return url.protocol === 'https:' && !url.username && !url.password && isPublicHttpsHost(url.hostname);
     } catch {
       return false;
     }
@@ -34,6 +40,7 @@ globalThis.subscriptionSync = (() => {
     if (typeof value !== 'string') return null;
     const text = value.trim();
     if (!text || text.length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(text)) return null;
+    if (/^(?:#|javascript:)/i.test(text)) return null;
     try {
       let url = new URL(text);
       if (['clash:', 'clash-verge:', 'clashmeta:'].includes(url.protocol)) {
@@ -43,7 +50,9 @@ globalThis.subscriptionSync = (() => {
         if (links.length !== 1 || links[0].length > 2048 || /[\s\u0000-\u001F\u007F]/u.test(links[0])) return null;
         url = new URL(links[0]);
       }
-      if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return null;
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) return null;
+      if (!isPublicHttpsHost(url.hostname)) return null;
+      if (url.pathname === '/' && url.search === '') return null;
       return url.href;
     } catch {
       return null;
@@ -58,10 +67,9 @@ globalThis.subscriptionSync = (() => {
   }
 
   return Object.freeze({
-    panelUrl,
     staticFields,
     fields,
-    isPanel,
+    isValidPanelUrl,
     isUnsafeControl,
     normalizePairing,
     normalizeSubscription,
