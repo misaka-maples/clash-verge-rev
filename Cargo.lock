@@ -1162,6 +1162,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "warp",
+ "webkit2gtk",
  "webpki-roots",
  "windows 0.62.2",
  "windows-service",

@@ -119,6 +119,10 @@ mod app_init {
         let window_state_plugin = tauri_plugin_window_state::Builder::new()
             .with_filename(files::WINDOW_STATE)
             .with_state_flags(tauri_plugin_window_state::StateFlags::default())
+            .with_denylist(&[
+                crate::utils::browser_sync::LOGIN_WINDOW_LABEL,
+                crate::utils::browser_sync::WORKER_WINDOW_LABEL,
+            ])
             .build();
         app.handle().plugin(window_state_plugin)?;
         Ok(())
@@ -268,6 +272,7 @@ pub fn run() -> std::process::ExitCode {
 
             logging!(info, Type::System, "应用就绪");
             crate::utils::server::set_commands_ready();
+            crate::utils::browser_sync::start_webview_scheduler();
 
             #[cfg(target_os = "macos")]
             if let Some(window) = _app_handle.get_webview_window("main") {

@@ -232,7 +232,38 @@ fn start_embedded_server(listener: tokio::net::TcpListener, token: String) {
             Ok::<_, warp::Rejection>(warp::reply::with_status("ok".to_string(), warp::http::StatusCode::OK))
         });
 
-    let commands = auth.clone().and(visible).or(auth.and(scheme)).or(pac);
+    let browser_sync =
+        warp::path!("commands" / "browser-sync")
+            .and(warp::post())
+            .and(warp::header::optional::<String>("host"))
+            .and(warp::header::optional::<String>("authorization"))
+            .and(warp::body::content_length_limit(4096))
+            .and(warp::body::json())
+            .and_then(
+                |host: Option<String>,
+                 auth: Option<String>,
+                 request: super::browser_sync::BrowserSubscriptionRequest| async move {
+                    use super::browser_sync::{BrowserSubscriptionResponse, reconcile};
+                    use warp::http::StatusCode;
+
+                    let (code, reply) = if !COMMANDS_READY.load(Ordering::Acquire) {
+                        (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            BrowserSubscriptionResponse::error("starting"),
+                        )
+                    } else if !EMBEDDED_PORT
+                        .get()
+                        .is_some_and(|port| host.as_deref() == Some(format!("127.0.0.1:{port}").as_str()))
+                    {
+                        (StatusCode::FORBIDDEN, BrowserSubscriptionResponse::error("origin"))
+                    } else {
+                        reconcile(auth.as_deref(), &request.url).await
+                    };
+                    Ok::<_, warp::Rejection>(warp::reply::with_status(warp::reply::json(&reply), code))
+                },
+            );
+
+    let commands = auth.clone().and(visible).or(auth.and(scheme)).or(pac).or(browser_sync);
     AsyncHandler::spawn(move || async move {
         warp::serve(commands)
             .incoming(listener)
@@ -343,13 +374,17 @@ fn try_lock_instance(file: &std::fs::File) -> Result<bool> {
     }
 }
 
-fn random_token() -> Result<String> {
+pub(super) fn random_token() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn read_instance_record(path: &Path) -> Result<InstanceRecord> {
+    read_private_record(path)
+}
+
+pub(super) fn read_private_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     #[cfg(windows)]
     let mut file = crate::core::owner_identity::open_private_current_user_file(path)?;
     #[cfg(unix)]
@@ -376,6 +411,10 @@ fn read_instance_record(path: &Path) -> Result<InstanceRecord> {
 }
 
 fn write_instance_record(path: &Path, record: &InstanceRecord) -> Result<()> {
+    write_private_record(path, record)
+}
+
+pub(super) fn write_private_record<T: Serialize>(path: &Path, record: &T) -> Result<()> {
     let parent = path.parent().context("singleton record has no parent")?;
     std::fs::create_dir_all(parent)?;
     let temporary = path.with_extension(format!("json.tmp-{}-{}", std::process::id(), &random_token()?[..16]));

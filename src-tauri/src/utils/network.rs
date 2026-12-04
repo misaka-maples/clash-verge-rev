@@ -62,10 +62,11 @@ impl NetworkManager {
         accept_invalid_certs: bool,
         timeout_secs: Option<u64>,
         tls_root_mode: TlsRootMode,
+        redirect: Option<reqwest::redirect::Policy>,
     ) -> Result<Client> {
         let mut builder = Client::builder()
             .tls_backend_rustls()
-            .redirect(reqwest::redirect::Policy::limited(10))
+            .redirect(redirect.unwrap_or_else(|| reqwest::redirect::Policy::limited(10)))
             .tcp_keepalive(Duration::from_secs(60))
             .pool_max_idle_per_host(0)
             .pool_idle_timeout(None);
@@ -190,6 +191,7 @@ impl NetworkManager {
                 user_agent,
                 accept_invalid_certs,
                 tls_root_mode,
+                None,
             )
             .await?;
 
@@ -225,6 +227,7 @@ impl NetworkManager {
         user_agent: Option<String>,
         accept_invalid_certs: bool,
         tls_root_mode: TlsRootMode,
+        redirect: Option<reqwest::redirect::Policy>,
     ) -> Result<Client> {
         let proxy_url: Option<std::string::String> = match proxy_type {
             ProxyType::None => None,
@@ -253,7 +256,14 @@ impl NetworkManager {
             );
         }
 
-        self.build_client(proxy_url, headers, accept_invalid_certs, timeout_secs, tls_root_mode)
+        self.build_client(
+            proxy_url,
+            headers,
+            accept_invalid_certs,
+            timeout_secs,
+            tls_root_mode,
+            redirect,
+        )
     }
 
     pub async fn get(
@@ -294,6 +304,55 @@ impl NetworkManager {
         }
     }
 
+    pub(crate) async fn get_for_browser_sync(
+        &self,
+        url: Url,
+        proxy_type: ProxyType,
+        timeout_secs: u64,
+        user_agent: Option<String>,
+    ) -> Result<HttpResponse> {
+        let origin = url.origin();
+        let redirect = reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() < 5
+                && attempt.url().origin() == origin
+                && attempt.url().username().is_empty()
+                && attempt.url().password().is_none()
+            {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        });
+        let client = self
+            .create_request_with_tls_mode(
+                proxy_type,
+                Some(timeout_secs),
+                user_agent,
+                false,
+                TlsRootMode::PlatformVerifier,
+                Some(redirect),
+            )
+            .await?;
+        let mut response = client.get(url).send().await?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        anyhow::ensure!(status.is_success(), "subscription download failed with status {status}");
+        const MAX_SUBSCRIPTION_BYTES: usize = 4 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            anyhow::ensure!(
+                chunk.len() <= MAX_SUBSCRIPTION_BYTES.saturating_sub(bytes.len()),
+                "subscription exceeds the size limit"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(HttpResponse::new(
+            status,
+            headers,
+            std::string::String::from_utf8(bytes)?.into(),
+        ))
+    }
+
     async fn get_bytes_with_tls_mode(
         &self,
         url: &str,
@@ -303,7 +362,7 @@ impl NetworkManager {
         tls_root_mode: TlsRootMode,
     ) -> Result<Vec<u8>> {
         let client = self
-            .create_request_with_tls_mode(proxy_type, timeout_secs, None, false, tls_root_mode)
+            .create_request_with_tls_mode(proxy_type, timeout_secs, None, false, tls_root_mode, None)
             .await?;
 
         let mut response = client

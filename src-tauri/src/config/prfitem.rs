@@ -252,6 +252,20 @@ impl PrfItem {
         desc: Option<&String>,
         option: Option<&PrfOption>,
     ) -> Result<Self> {
+        Self::load_remote_profile(url, name, desc, option, false).await
+    }
+
+    pub(crate) async fn from_browser_sync_url(url: &str, option: Option<&PrfOption>) -> Result<Self> {
+        Self::load_remote_profile(url, None, None, option, true).await
+    }
+
+    async fn load_remote_profile(
+        url: &str,
+        name: Option<&String>,
+        desc: Option<&String>,
+        option: Option<&PrfOption>,
+        browser_sync: bool,
+    ) -> Result<Self> {
         let with_proxy = option.is_some_and(|o| o.with_proxy.unwrap_or(false));
         let self_proxy = option.is_some_and(|o| o.self_proxy.unwrap_or(false));
         let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
@@ -275,16 +289,23 @@ impl PrfItem {
 
         let url = fix_dirty_url(url)?;
 
-        let resp = match NetworkManager::new()
-            .get(
-                url.as_str(),
-                proxy_type,
-                Some(timeout),
-                user_agent.clone(),
-                accept_invalid_certs,
-            )
-            .await
-        {
+        let network = NetworkManager::new();
+        let response = if browser_sync {
+            network
+                .get_for_browser_sync(url.clone(), proxy_type, timeout.clamp(1, 30), user_agent)
+                .await
+        } else {
+            network
+                .get(
+                    url.as_str(),
+                    proxy_type,
+                    Some(timeout),
+                    user_agent,
+                    accept_invalid_certs,
+                )
+                .await
+        };
+        let resp = match response {
             Ok(r) => r,
             Err(e) => {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -374,31 +395,12 @@ impl PrfItem {
         if !yaml.contains_key("proxies") && !yaml.contains_key("proxy-providers") {
             bail!("profile does not contain `proxies` or `proxy-providers`");
         }
+        if browser_sync {
+            Self::ensure_non_empty_proxies(&yaml)?;
+        }
 
-        if merge.is_none() {
-            let merge_item = &mut Self::from_merge(None);
-            profiles::profiles_append_item_safe(merge_item).await?;
-            merge = merge_item.uid.clone();
-        }
-        if script.is_none() {
-            let script_item = &mut Self::from_script(None);
-            profiles::profiles_append_item_safe(script_item).await?;
-            script = script_item.uid.clone();
-        }
-        if rules.is_none() {
-            let rules_item = &mut Self::from_rules();
-            profiles::profiles_append_item_safe(rules_item).await?;
-            rules = rules_item.uid.clone();
-        }
-        if proxies.is_none() {
-            let proxies_item = &mut Self::from_proxies();
-            profiles::profiles_append_item_safe(proxies_item).await?;
-            proxies = proxies_item.uid.clone();
-        }
-        if groups.is_none() {
-            let groups_item = &mut Self::from_groups();
-            profiles::profiles_append_item_safe(groups_item).await?;
-            groups = groups_item.uid.clone();
+        if !browser_sync {
+            Self::ensure_default_subitems(&mut merge, &mut script, &mut rules, &mut proxies, &mut groups).await?;
         }
 
         Ok(Self {
@@ -424,6 +426,55 @@ impl PrfItem {
             updated: Some(chrono::Local::now().timestamp() as usize),
             file_data: Some(data.into()),
         })
+    }
+
+    fn ensure_non_empty_proxies(yaml: &Mapping) -> Result<()> {
+        anyhow::ensure!(
+            yaml.get("proxies")
+                .and_then(serde_yaml_ng::Value::as_sequence)
+                .is_some_and(|entries| !entries.is_empty())
+                || yaml
+                    .get("proxy-providers")
+                    .and_then(serde_yaml_ng::Value::as_mapping)
+                    .is_some_and(|entries| !entries.is_empty()),
+            "profile does not contain any proxies or proxy providers"
+        );
+        Ok(())
+    }
+
+    async fn ensure_default_subitems(
+        merge: &mut Option<String>,
+        script: &mut Option<String>,
+        rules: &mut Option<String>,
+        proxies: &mut Option<String>,
+        groups: &mut Option<String>,
+    ) -> Result<()> {
+        if merge.is_none() {
+            let merge_item = &mut Self::from_merge(None);
+            profiles::profiles_append_item_safe(merge_item).await?;
+            *merge = merge_item.uid.clone();
+        }
+        if script.is_none() {
+            let script_item = &mut Self::from_script(None);
+            profiles::profiles_append_item_safe(script_item).await?;
+            *script = script_item.uid.clone();
+        }
+        if rules.is_none() {
+            let rules_item = &mut Self::from_rules();
+            profiles::profiles_append_item_safe(rules_item).await?;
+            *rules = rules_item.uid.clone();
+        }
+        if proxies.is_none() {
+            let proxies_item = &mut Self::from_proxies();
+            profiles::profiles_append_item_safe(proxies_item).await?;
+            *proxies = proxies_item.uid.clone();
+        }
+        if groups.is_none() {
+            let groups_item = &mut Self::from_groups();
+            profiles::profiles_append_item_safe(groups_item).await?;
+            *groups = groups_item.uid.clone();
+        }
+        Ok(())
     }
 
     pub(super) fn from_merge(uid: Option<String>) -> Self {

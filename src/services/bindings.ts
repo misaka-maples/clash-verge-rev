@@ -146,6 +146,33 @@ export const commands = {
     __TAURI_INVOKE<null>('view_profile', { index }),
   patchProfile: (index: string, profile: ProfilePatch_Deserialize) =>
     __TAURI_INVOKE<null>('patch_profile', { index, profile }),
+  pairBrowserSubscription: (index: string) =>
+    __TAURI_INVOKE<BrowserSubscriptionPair>('pair_browser_subscription', {
+      index,
+    }),
+  revokeBrowserSubscription: (index: string) =>
+    __TAURI_INVOKE<null>('revoke_browser_subscription', { index }),
+  getBrowserSubscriptionStatus: (index: string) =>
+    __TAURI_INVOKE<BrowserSubscriptionStatus>(
+      'get_browser_subscription_status',
+      { index },
+    ),
+  openWebviewSubscriptionSetup: (index: string) =>
+    __TAURI_INVOKE<null>('open_webview_subscription_setup', { index }),
+  checkWebviewSubscription: (index: string) =>
+    __TAURI_INVOKE<BrowserSubscriptionStatus>('check_webview_subscription', {
+      index,
+    }),
+  updateWebviewSubscriptionInterval: (index: string, intervalMinutes: number) =>
+    __TAURI_INVOKE<BrowserSubscriptionStatus>(
+      'update_webview_subscription_interval',
+      { index, intervalMinutes },
+    ),
+  disableWebviewSubscription: (index: string, clearSession: boolean) =>
+    __TAURI_INVOKE<BrowserSubscriptionStatus>('disable_webview_subscription', {
+      index,
+      clearSession,
+    }),
   createProfile: (item: ProfileCreate_Deserialize, fileData: string | null) =>
     __TAURI_INVOKE<null>('create_profile', { item, fileData }),
   importProfile: (
@@ -232,6 +259,23 @@ export const commands = {
 export type AutoProxy = {
   enable: boolean
   url: string
+}
+
+export type BrowserSubscriptionPair = {
+  endpoint: string
+  token: string
+}
+
+export type BrowserSubscriptionStatus = {
+  paired: boolean
+  verified: boolean
+  webview_enabled: boolean
+  panel_url: string
+  locator: WebviewLocator | null
+  interval_minutes: number
+  last_status: string | null
+  last_checked_at: number | null
+  checking: boolean
 }
 
 export type ClashInfo = {
@@ -1039,6 +1083,11 @@ export type VergeEventPayloads = {
 export type WebDavFile = {
   href: string
   last_modified: string
+}
+
+export type WebviewLocator = {
+  selector: string
+  field: string
 }
 
 export type YamlMapping = { [key in string]: JsonValue }

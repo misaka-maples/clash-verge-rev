@@ -82,7 +82,8 @@
       "extendScript": "扩展脚本",
       "openFile": "打开文件",
       "update": "更新",
-      "updateViaProxy": "更新（代理）"
+      "updateViaProxy": "更新（代理）",
+      "browserSync": "自动订阅同步"
     },
     "more": {
       "global": {
@@ -109,6 +110,45 @@
     }
   },
   "modals": {
+    "browserSync": {
+      "title": "自动订阅同步",
+      "webviewInstructions": "在 Clash 内置窗口登录一次 iKuuu 并定位「复制 Clash 订阅链接」，之后无需打开 Firefox，Clash 会按周期在后台静默检查并热更新原订阅。首次仅核对现有链接，不重置。",
+      "openLoginWindow": "打开内置登录与定位窗口",
+      "checkNow": "立即检查",
+      "stopSync": "停止同步",
+      "clearSession": "清除登录态",
+      "intervalLabel": "检查间隔（分钟）",
+      "locatorLabel": "已保存定位",
+      "lastCheckedLabel": "上次检查",
+      "statusLabel": "当前状态",
+      "status": {
+        "not_configured": "尚未定位订阅控件",
+        "checking": "正在后台检查...",
+        "verified": "首次核验成功（与现有订阅一致）",
+        "unchanged": "订阅链接未变化",
+        "updated": "已自动更新原订阅并热刷新",
+        "saved": "已保存新订阅，等待内核应用",
+        "login_needed": "登录态已过期，请重新打开内置窗口登录",
+        "element_missing": "后台未找到已定位的控件，请重新定位",
+        "field_missing": "未能从所选控件读取到订阅链接",
+        "ambiguous_selector": "选择器匹配了多个元素，请重新定位",
+        "unsafe_control": "已拦截危险控件（重置按钮）",
+        "needs_review": "读到的链接与当前订阅格式或来源不一致，需人工核对",
+        "download_failed": "新订阅下载或校验失败",
+        "commit_failed": "写入原订阅失败",
+        "timeout": "后台页面检查超时"
+      },
+      "disabledNotice": "已停止内置自动同步",
+      "clearedNotice": "已停止同步并清除内置登录态",
+      "webviewFailed": "操作失败。请确认这是带链接令牌的 iKuuu HTTPS 订阅。",
+      "firefoxAccordion": "Firefox 扩展配对码（兼容模式）",
+      "instructions": "为这份订阅生成配对码，粘贴到 Firefox 的配套扩展，然后在 iKuuu 用户中心选定链接位置。首次读取只核对现有订阅。生成新配对码会停用旧配对码。",
+      "code": "配对码",
+      "generate": "生成配对码",
+      "revoke": "解除配对",
+      "revoked": "已解除 Firefox 配对",
+      "failed": "无法更改 Firefox 配对。请核对这份订阅是否为带链接令牌的 HTTPS 订阅。"
+    },
     "profileForm": {
       "title": {
         "create": "新建配置",

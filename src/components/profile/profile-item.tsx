@@ -51,6 +51,7 @@ import { isValidUrl } from '@/utils/network'
 import { openExternalUrl } from '@/utils/open-external-url'
 import parseTraffic from '@/utils/parse-traffic'
 
+import { BrowserSyncDialog } from './browser-sync-dialog'
 import { EnhanceHint } from './enhance-hint'
 import { ProfileBox } from './profile-box'
 import { ProxiesEditorViewer } from './proxies-editor-viewer'
@@ -109,6 +110,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   const { t } = useTranslation()
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [position, setPosition] = useState({ left: 0, top: 0 })
+  const [browserSyncOpen, setBrowserSyncOpen] = useState(false)
   const loadingCache = useProfileLoadingCache()
   const setProfileLoading = useSetProfileLoading()
 
@@ -434,6 +436,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     openFile: 'profiles.components.menu.openFile',
     update: 'profiles.components.menu.update',
     updateViaProxy: 'profiles.components.menu.updateViaProxy',
+    browserSync: 'profiles.components.menu.browserSync',
     delete: 'shared.actions.delete',
   } as const
 
@@ -506,6 +509,14 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       label: menuLabels.updateViaProxy,
       handler: () => onUpdate(2),
       disabled: false,
+    },
+    {
+      label: menuLabels.browserSync,
+      handler: () => {
+        setAnchorEl(null)
+        setBrowserSyncOpen(true)
+      },
+      disabled: !uid,
     },
     {
       label: menuLabels.delete,
@@ -879,6 +890,12 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           </MenuItem>
         ))}
       </Menu>
+      {browserSyncOpen && uid && (
+        <BrowserSyncDialog
+          uid={uid}
+          onClose={() => setBrowserSyncOpen(false)}
+        />
+      )}
       {fileOpen && (
         <EditorViewer
           open={true}

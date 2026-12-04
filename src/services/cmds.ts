@@ -86,6 +86,40 @@ export async function updateProfile(index: string, option?: IProfileOption) {
   return commands.updateProfile(index, option ?? null)
 }
 
+export async function pairBrowserSubscription(index: string) {
+  return commands.pairBrowserSubscription(index)
+}
+
+export async function revokeBrowserSubscription(index: string) {
+  return commands.revokeBrowserSubscription(index)
+}
+
+export async function getBrowserSubscriptionStatus(index: string) {
+  return commands.getBrowserSubscriptionStatus(index)
+}
+
+export async function openWebviewSubscriptionSetup(index: string) {
+  return commands.openWebviewSubscriptionSetup(index)
+}
+
+export async function checkWebviewSubscription(index: string) {
+  return commands.checkWebviewSubscription(index)
+}
+
+export async function updateWebviewSubscriptionInterval(
+  index: string,
+  intervalMinutes: number,
+) {
+  return commands.updateWebviewSubscriptionInterval(index, intervalMinutes)
+}
+
+export async function disableWebviewSubscription(
+  index: string,
+  clearSession: boolean,
+) {
+  return commands.disableWebviewSubscription(index, clearSession)
+}
+
 export async function deleteProfile(index: string) {
   return commands.deleteProfile(index)
 }

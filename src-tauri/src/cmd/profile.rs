@@ -474,6 +474,101 @@ pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) ->
 
 #[tauri::command]
 #[specta::specta]
+pub async fn pair_browser_subscription(
+    index: std::string::String,
+) -> CmdResult<crate::utils::browser_sync::BrowserSubscriptionPair> {
+    crate::utils::browser_sync::pair(index).await.map_err(|_| {
+        coded_error(
+            "BROWSER_SUBSCRIPTION_PAIR_FAILED",
+            "Select an iKuuu remote subscription and try again.",
+        )
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn revoke_browser_subscription(index: std::string::String) -> CmdResult {
+    crate::utils::browser_sync::revoke(&index).await.map_err(|_| {
+        coded_error(
+            "BROWSER_SUBSCRIPTION_REVOKE_FAILED",
+            "Could not revoke browser subscription access.",
+        )
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_browser_subscription_status(
+    index: std::string::String,
+) -> CmdResult<crate::utils::browser_sync::BrowserSubscriptionStatus> {
+    crate::utils::browser_sync::status(&index).await.map_err(|_| {
+        coded_error(
+            "BROWSER_SUBSCRIPTION_STATUS_FAILED",
+            "Select an iKuuu remote subscription and try again.",
+        )
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn open_webview_subscription_setup(index: std::string::String) -> CmdResult {
+    crate::utils::webview_sync::open_setup_window(index)
+        .await
+        .map_err(|_| {
+            coded_error(
+                "WEBVIEW_SUBSCRIPTION_OPEN_FAILED",
+                "Could not open the built-in login window.",
+            )
+        })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn check_webview_subscription(
+    index: std::string::String,
+) -> CmdResult<crate::utils::browser_sync::BrowserSubscriptionStatus> {
+    crate::utils::webview_sync::check_now(index).await.map_err(|_| {
+        coded_error(
+            "WEBVIEW_SUBSCRIPTION_CHECK_FAILED",
+            "Could not check the subscription in the built-in WebView.",
+        )
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn update_webview_subscription_interval(
+    index: std::string::String,
+    interval_minutes: u64,
+) -> CmdResult<crate::utils::browser_sync::BrowserSubscriptionStatus> {
+    crate::utils::browser_sync::set_webview_interval(&index, interval_minutes)
+        .await
+        .map_err(|_| {
+            coded_error(
+                "WEBVIEW_SUBSCRIPTION_UPDATE_FAILED",
+                "Could not update the check interval.",
+            )
+        })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn disable_webview_subscription(
+    index: std::string::String,
+    clear_session: bool,
+) -> CmdResult<crate::utils::browser_sync::BrowserSubscriptionStatus> {
+    crate::utils::browser_sync::disable_webview(&index, clear_session)
+        .await
+        .map_err(|_| {
+            coded_error(
+                "WEBVIEW_SUBSCRIPTION_DISABLE_FAILED",
+                "Could not disable built-in subscription sync.",
+            )
+        })
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn view_profile(index: std::string::String) -> CmdResult {
     let profiles = Config::profiles().await;
     let profiles_ref = profiles.latest_arc();

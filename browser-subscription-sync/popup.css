@@ -1,0 +1,52 @@
+:root {
+  color-scheme: light dark;
+  font: 13px system-ui, sans-serif;
+}
+
+body {
+  min-width: 296px;
+  max-width: 340px;
+  margin: 0;
+  padding: 14px 16px;
+}
+
+h1 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+
+form, label, select, textarea, input, button, details, output, time {
+  display: block;
+}
+
+textarea, input, select {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 4px 0 8px;
+}
+
+button {
+  padding: 4px 8px;
+}
+
+details, output {
+  margin-top: 12px;
+}
+
+details form, .actions {
+  margin-top: 8px;
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+}
+
+time {
+  opacity: .75;
+  font-size: 11px;
+}
+
+[hidden] {
+  display: none;
+}

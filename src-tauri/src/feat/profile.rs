@@ -180,7 +180,7 @@ async fn perform_profile_update(
     let last_err = match result {
         Ok((strategy, mut item)) => {
             // A persistence error must not replay a successful download with another transport.
-            profiles_update_item_safe(uid, &mut item).await?;
+            profiles_update_item_safe(uid, url, &mut item).await?;
             if !matches!(strategy, Strategy::Configured) {
                 handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name.as_str());
             }
@@ -240,6 +240,33 @@ pub async fn update_profile(uid: &String, option: Option<&PrfOption>, is_mannual
     }
 
     Ok(())
+}
+
+pub(crate) async fn apply_browser_subscription(uid: &str, expected_url: &str, item: PrfItem) -> Result<bool> {
+    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
+    crate::config::profiles::profiles_replace_browser_subscription(uid, expected_url, item).await?;
+    announce(Refresh::Profiles);
+    Ok(refresh_browser_subscription_locked(uid).await)
+}
+
+pub(crate) async fn refresh_browser_subscription(uid: &str) -> bool {
+    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
+    refresh_browser_subscription_locked(uid).await
+}
+
+async fn refresh_browser_subscription_locked(uid: &str) -> bool {
+    if Config::profiles().await.latest_arc().current.as_deref() != Some(uid) {
+        return true;
+    }
+    if CoreManager::global()
+        .update_config_with_force(true)
+        .await
+        .is_ok_and(|outcome| outcome.is_valid())
+    {
+        announce(Refresh::Clash);
+        return true;
+    }
+    false
 }
 
 /// 增强配置

@@ -274,6 +274,7 @@ export interface TranslationResources {
           chooseFile: string
         }
         menu: {
+          browserSync: string
           editFile: string
           editGroups: string
           editInfo: string
@@ -313,6 +314,45 @@ export interface TranslationResources {
         }
       }
       modals: {
+        browserSync: {
+          checkNow: string
+          clearedNotice: string
+          clearSession: string
+          code: string
+          disabledNotice: string
+          failed: string
+          firefoxAccordion: string
+          generate: string
+          instructions: string
+          intervalLabel: string
+          lastCheckedLabel: string
+          locatorLabel: string
+          openLoginWindow: string
+          revoke: string
+          revoked: string
+          status: {
+            ambiguous_selector: string
+            checking: string
+            commit_failed: string
+            download_failed: string
+            element_missing: string
+            field_missing: string
+            login_needed: string
+            needs_review: string
+            not_configured: string
+            saved: string
+            timeout: string
+            unchanged: string
+            unsafe_control: string
+            updated: string
+            verified: string
+          }
+          statusLabel: string
+          stopSync: string
+          title: string
+          webviewFailed: string
+          webviewInstructions: string
+        }
         confirmDelete: {
           message: string
           title: string
@@ -1589,6 +1629,7 @@ export interface TranslationResources {
           noDisney: string
           originalsOnly: string
           pending: string
+          risky: string
           unsupportedRegion: string
           yes: string
         }

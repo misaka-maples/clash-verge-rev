@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>iKuuu 订阅同步</title>
+    <link rel="stylesheet" href="popup.css">
+    <script defer src="popup.js"></script>
+  </head>
+  <body>
+    <h1>iKuuu 订阅同步</h1>
+    <form id="pairing-form">
+      <label for="pairing">Clash 配对码</label>
+      <textarea id="pairing" rows="2" maxlength="800" autocomplete="off" spellcheck="false" required></textarea>
+      <button type="submit">配对</button>
+    </form>
+    <section id="controls" hidden>
+      <label for="field">链接所在字段</label>
+      <select id="field">
+        <option value="auto">自动识别</option>
+        <option value="href">href 链接</option>
+        <option value="value">输入框值</option>
+        <option value="data-clipboard-text">data-clipboard-text</option>
+        <option value="text">元素文字</option>
+        <option value="click-copy">点击复制按钮捕获</option>
+      </select>
+      <button id="pick" type="button">在当前 iKuuu 页面定位</button>
+      <details>
+        <summary>手动填 CSS 选择器</summary>
+        <form id="locator-form">
+          <label for="locator">选择器</label>
+          <input id="locator" type="text" maxlength="512" autocomplete="off" spellcheck="false" required>
+          <button type="submit">保存并测试</button>
+        </form>
+      </details>
+      <div class="actions">
+        <button id="check" type="button">立即测试</button>
+        <button id="disconnect" type="button">停止同步</button>
+      </div>
+    </section>
+    <output id="status" role="status" aria-live="polite"></output>
+    <time id="checked" hidden></time>
+  </body>
+</html>

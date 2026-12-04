@@ -1,3 +1,4 @@
+pub(crate) mod browser_sync;
 #[cfg(target_os = "macos")]
 pub mod connections_stream;
 pub mod dirs;
@@ -21,5 +22,6 @@ pub(crate) mod startup;
 pub mod tmpl;
 #[cfg(target_os = "macos")]
 pub mod tray_speed;
+pub(crate) mod webview_sync;
 pub mod window_manager;
 pub mod yaml_emitter;

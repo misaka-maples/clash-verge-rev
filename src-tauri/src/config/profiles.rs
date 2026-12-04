@@ -316,6 +316,41 @@ impl IProfiles {
         self.save_file().await
     }
 
+    async fn replace_browser_subscription(&mut self, uid: &str, expected_url: &str, item: PrfItem) -> Result<()> {
+        let each = self
+            .items
+            .iter_mut()
+            .flatten()
+            .find(|entry| entry.uid.as_deref() == Some(uid))
+            .context("browser subscription no longer exists")?;
+        anyhow::ensure!(
+            each.itype.as_deref() == Some("remote") && each.url.as_deref() == Some(expected_url),
+            "browser subscription changed during download"
+        );
+        let name = each.file.as_deref().context("browser subscription has no cache file")?;
+        Self::validate_profile_file(name)?;
+        let path = dirs::app_profiles_dir()?.join(name);
+        let previous = fs::read_to_string(&path).await?;
+        let next = item
+            .file_data
+            .as_deref()
+            .context("browser subscription download is empty")?;
+        help::save_yaml_str(&path, next).await?;
+
+        each.url = item.url;
+        each.extra = item.extra;
+        each.updated = item.updated;
+        each.home = item.home.or_else(|| each.home.clone());
+
+        if let Err(error) = self.save_file().await {
+            help::save_yaml_str(&path, &previous)
+                .await
+                .context("failed to restore the previous subscription cache")?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
     /// Returns how many changed so the caller can skip a pointless write.
     pub fn raise_short_update_intervals(&mut self, min_minutes: u64) -> usize {
@@ -464,11 +499,29 @@ pub(crate) async fn profiles_save_file_safe() -> Result<()> {
         .await
 }
 
-pub(crate) async fn profiles_update_item_safe(index: &str, item: &mut PrfItem) -> Result<()> {
+pub(crate) async fn profiles_update_item_safe(index: &str, expected_url: &str, item: &mut PrfItem) -> Result<()> {
     Config::profiles()
         .await
         .with_data_modify(|mut profiles| async move {
+            anyhow::ensure!(
+                profiles.get_item(index)?.url.as_deref() == Some(expected_url),
+                "remote subscription changed during download"
+            );
             profiles.update_item(index, item).await?;
+            Ok((profiles, ()))
+        })
+        .await
+}
+
+pub(crate) async fn profiles_replace_browser_subscription(
+    index: &str,
+    expected_url: &str,
+    item: PrfItem,
+) -> Result<()> {
+    Config::profiles()
+        .await
+        .with_data_modify(|mut profiles| async move {
+            profiles.replace_browser_subscription(index, expected_url, item).await?;
             Ok((profiles, ()))
         })
         .await
