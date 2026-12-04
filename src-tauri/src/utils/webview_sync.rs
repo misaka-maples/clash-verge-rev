@@ -121,7 +121,7 @@ fn build_navigation_filter(
             }
             return false;
         }
-        matches!(url.scheme(), "https" | "about")
+        matches!(url.scheme(), "https" | "about" | "blob" | "data")
     }
 }
 
@@ -140,11 +140,18 @@ async fn destroy_window_and_wait(label: &str) {
 
 #[cfg(target_os = "linux")]
 fn configure_webview_and_load(win: &tauri::WebviewWindow, target_url: &str, proxy_uri: Option<String>) {
-    use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebViewExt as _, WebsiteDataManagerExt as _};
+    use webkit2gtk::{
+        CookieAcceptPolicy, CookieManagerExt as _, NetworkProxyMode, NetworkProxySettings, WebViewExt as _,
+        WebsiteDataManagerExt as _,
+    };
     let target = target_url.to_string();
     let _ = win.with_webview(move |platform_webview| {
         let webview = platform_webview.inner();
         if let Some(dm) = webview.website_data_manager() {
+            dm.set_itp_enabled(false);
+            if let Some(cm) = dm.cookie_manager() {
+                cm.set_accept_policy(CookieAcceptPolicy::Always);
+            }
             if let Some(ref uri) = proxy_uri {
                 let mut settings = NetworkProxySettings::new(
                     Some(uri.as_str()),
@@ -425,6 +432,12 @@ fn build_picker_script(nonce: &str) -> String {
       .some((el) => el.offsetParent !== null);
   }}
 
+  function isChallengePage() {{
+    return Boolean(
+      document.querySelector('#challenge-running, #challenge-stage, #cf-challenge-running, iframe[src*="challenges.cloudflare.com"]')
+    ) || /^\/cdn-cgi\/challenge-platform\//i.test(location.pathname);
+  }}
+
   function isUnsafeControl(el) {{
     const label = [
       el.textContent,
@@ -499,6 +512,13 @@ fn build_picker_script(nonce: &str) -> String {
 
   function mount() {{
     if (!document.body) return;
+    if (isChallengePage()) {{
+      if (window.__cvPickerState) {{
+        window.__cvPickerState.highlight.remove();
+        window.__cvPickerState.bar.remove();
+      }}
+      return;
+    }}
     if (window.__cvPickerState) {{
       const state = window.__cvPickerState;
       if (!document.body.contains(state.highlight)) document.body.append(state.highlight);
@@ -679,7 +699,14 @@ fn build_worker_script(nonce: &str, locator: &WebviewLocator, target_url: &str) 
     window.location.assign(url);
   }}
 
+  function isChallengePage() {{
+    return Boolean(
+      document.querySelector('#challenge-running, #challenge-stage, #cf-challenge-running, iframe[src*="challenges.cloudflare.com"]')
+    ) || /^\/cdn-cgi\/challenge-platform\//i.test(location.pathname);
+  }}
+
   function isLikelyLoginPage() {{
+    if (isChallengePage()) return true;
     const hasVisiblePw = Array.from(document.querySelectorAll('input[type="password"]'))
       .some((el) => el.offsetParent !== null);
     if (hasVisiblePw) return true;
